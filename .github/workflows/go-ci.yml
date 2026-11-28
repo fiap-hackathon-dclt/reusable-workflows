@@ -3,36 +3,55 @@ name: Go CI
 on:
   workflow_call:
     inputs:
-      go-version:
-        description: "Versao do Go utilizada pelo microsservico"
+      working-directory:
+        description: "Diretorio do servico dentro do repositorio, onde ficam o go.mod e o Dockerfile"
         required: false
         type: string
-        default: "1.21"
+        default: "."
 
       ecr-repository:
-        description: "Nome do repositorio ECR"
+        description: "Repositorio ECR, sem o host do registry. Tambem nomeia a imagem local quando nada e publicado"
         required: true
         type: string
 
       aws-region:
-        description: "Regiao da AWS onde o registry ECR vive"
+        description: "Regiao da AWS do ECR e do bucket de relatorios"
         required: false
         type: string
         default: "us-east-1"
 
+      publish:
+        description: "Publica a imagem no ECR em push. Com false, a imagem e construida e escaneada sem acessar a AWS"
+        required: false
+        type: boolean
+        default: true
+
+      reports-bucket:
+        description: "Bucket S3 que recebe os relatorios dos scanners em push para a main. Vazio, nao envia"
+        required: false
+        type: string
+        default: ""
+
     secrets:
       AWS_ROLE_ARN:
-        description: "ARN da role assumida por federacao OIDC para publicar no ECR. Nao e uma credencial."
-        required: true
+        description: "ARN da role assumida por OIDC. Necessario quando publish e true ou reports-bucket esta preenchido. Nao e uma credencial."
+        required: false
 
 permissions:
   id-token: write
   contents: read
 
+env:
+  TRIVY_VERSION: v0.76.2
+  SEND_REPORTS: ${{ inputs.reports-bucket != '' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
 jobs:
   build-test:
     name: Build and Unit Test
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
 
     steps:
       - name: Checkout source code
@@ -41,8 +60,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ inputs.go-version }}
-          cache: true
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
 
       - name: Download dependencies
         run: go mod download
@@ -66,8 +85,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ inputs.go-version }}
-          cache: true
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -75,8 +94,9 @@ jobs:
           # Fixo: com "latest", uma versão nova traz regras novas e o mesmo
           # código passa hoje e reprova amanhã, sem ninguém ter mudado nada.
           version: v2.14.0
+          working-directory: ${{ inputs.working-directory }}
 
-  Security:
+  security:
     name: Security Scan (Secrets, SAST & SCA)
     runs-on: ubuntu-latest
     needs: build-test
@@ -85,42 +105,109 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v7
 
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+      - name: Prepare reports
+        shell: bash
+        env:
+          WORKDIR: ${{ inputs.working-directory }}
+          REPO: ${{ github.event.repository.name }}
+          SHA: ${{ github.sha }}
+        run: |
+          service=$(basename "$WORKDIR")
+          [ "$WORKDIR" = "." ] && service="$REPO"
+          mkdir -p "$RUNNER_TEMP/reports"
+          {
+            echo "REPORTS_DIR=$RUNNER_TEMP/reports"
+            echo "REPORTS_PREFIX=$REPO/$service/$SHA"
+          } >> "$GITHUB_ENV"
+
       - name: Install Gitleaks
         run: |
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" \
             | tar -xz -C /usr/local/bin gitleaks
           gitleaks version
 
-      - name: Run Gitleaks
+      # Pela action, o gosec roda com Go 1.26 e não carrega módulos 1.27: analisa 0 arquivos e sai com sucesso.
+      - name: Install Gosec
+        run: go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Report - Gitleaks
+        run: gitleaks dir . --redact --exit-code 0 --report-format json --report-path "$REPORTS_DIR/gitleaks.json"
+
+      - name: Report - Gosec (SAST)
+        working-directory: ${{ inputs.working-directory }}
+        run: gosec -no-fail -fmt json -out "$REPORTS_DIR/gosec.json" -stdout -verbose text ./...
+
+      - name: Report - Trivy fs (SCA)
+        run: trivy fs --format json --output "$REPORTS_DIR/trivy-fs.json" --exit-code 0 "${{ inputs.working-directory }}"
+
+      - name: Configure AWS credentials
+        id: aws
+        if: ${{ !cancelled() && env.SEND_REPORTS == 'true' }}
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ inputs.aws-region }}
+
+      # Antes dos gates: um achado que reprova a esteira é o que mais precisa chegar ao DefectDojo.
+      - name: Upload reports to S3
+        if: ${{ !cancelled() && steps.aws.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          BUCKET: ${{ inputs.reports-bucket }}
+        run: aws s3 cp "$REPORTS_DIR" "s3://$BUCKET/$REPORTS_PREFIX/" --recursive
+
+      - name: Gate - Gitleaks
         run: gitleaks dir . --redact --verbose --exit-code 1
 
-      - name: Run Gosec Security Scanner
-        continue-on-error: true
-        uses: securego/gosec@v2.29.0
-        with:
-          args: -severity high ./...
-
-      - name: Run Trivy vulnerability scanner in fs mode
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          format: 'table'
-          exit-code: '1'
-          severity: 'CRITICAL'
+      - name: Gate - Trivy fs CRITICAL
+        run: trivy fs --severity CRITICAL --exit-code 1 "${{ inputs.working-directory }}"
 
   image:
     name: Build, Scan and Push Image
     runs-on: ubuntu-latest
     needs:
       - build-test
-      - Security
-  
+      - security
+    env:
+      PUSH: ${{ inputs.publish && github.event_name == 'push' }}
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
 
+      - name: Prepare reports
+        id: prep
+        shell: bash
+        env:
+          WORKDIR: ${{ inputs.working-directory }}
+          REPO: ${{ github.event.repository.name }}
+          SHA: ${{ github.sha }}
+        run: |
+          service=$(basename "$WORKDIR")
+          [ "$WORKDIR" = "." ] && service="$REPO"
+          mkdir -p "$RUNNER_TEMP/reports"
+          echo "service=$service" >> "$GITHUB_OUTPUT"
+          {
+            echo "REPORTS_DIR=$RUNNER_TEMP/reports"
+            echo "REPORTS_PREFIX=$REPO/$service/$SHA"
+          } >> "$GITHUB_ENV"
+
       - name: Configure AWS credentials
+        id: aws
+        if: ${{ env.PUSH == 'true' || env.SEND_REPORTS == 'true' }}
+        continue-on-error: ${{ env.PUSH != 'true' }}
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
@@ -128,30 +215,51 @@ jobs:
 
       - name: Login to Amazon ECR
         id: login-ecr
+        if: ${{ env.PUSH == 'true' }}
         uses: aws-actions/amazon-ecr-login@v2
-     
+
       - name: Resolve image URI
         id: img
-        run: echo "uri=${{ steps.login-ecr.outputs.registry }}/${{ inputs.ecr-repository }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry || 'local' }}
+          ECR_REPOSITORY: ${{ inputs.ecr-repository }}
+          SHA: ${{ github.sha }}
+        run: echo "uri=$REGISTRY/$ECR_REPOSITORY:$SHA" >> "$GITHUB_OUTPUT"
+
+      # O driver padrão do Docker não exporta cache para o Actions; o docker-container exporta.
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v4
 
       - name: Build image
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ inputs.working-directory }}
           push: false
           load: true
           tags: ${{ steps.img.outputs.uri }}
+          cache-from: type=gha,scope=${{ steps.prep.outputs.service }}
+          cache-to: type=gha,mode=max,scope=${{ steps.prep.outputs.service }}
 
-      - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
         with:
-          image-ref: ${{ steps.img.outputs.uri }}
-          format: table
-          exit-code: "1"
-          severity: CRITICAL
+          version: ${{ env.TRIVY_VERSION }}
 
-      # Em PR o github.sha e o merge efemero, que nao existe no historico — a
-      # imagem publicada ali nao seria rastreavel nem iria para o cluster.
+      - name: Report - Trivy image
+        run: trivy image --format json --output "$REPORTS_DIR/trivy-image.json" --exit-code 0 "${{ steps.img.outputs.uri }}"
+
+      - name: Upload report to S3
+        if: ${{ !cancelled() && env.SEND_REPORTS == 'true' && steps.aws.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          BUCKET: ${{ inputs.reports-bucket }}
+        run: aws s3 cp "$REPORTS_DIR/trivy-image.json" "s3://$BUCKET/$REPORTS_PREFIX/trivy-image.json"
+
+      - name: Gate - Trivy image CRITICAL
+        run: trivy image --severity CRITICAL --exit-code 1 "${{ steps.img.outputs.uri }}"
+
+      # Em PR o github.sha é o merge efêmero, que não existe no histórico: a
+      # imagem publicada ali não seria rastreável nem iria para o cluster.
       - name: Push to Amazon ECR
-        if: github.event_name == 'push'
+        if: ${{ env.PUSH == 'true' }}
         run: docker push ${{ steps.img.outputs.uri }}

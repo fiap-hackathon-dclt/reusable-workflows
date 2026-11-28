@@ -19,7 +19,7 @@ on:
         description: Repositorio GitOps alvo
         required: false
         type: string
-        default: fiap-tech-challenge-devops/togglemaster-gitops
+        default: fiap-hackathon-dclt/solidarytech-gitops
       gitops-branch:
         description: Branch do repositorio GitOps
         required: false
@@ -47,7 +47,7 @@ jobs:
 
     steps:
       - name: Checkout GitOps repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.gitops-repository }}
           ref: ${{ inputs.gitops-branch }}
