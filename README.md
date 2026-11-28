@@ -2,20 +2,26 @@
 
 CI/CD compartilhado da **SolidaryTech**: workflows reutilizáveis chamados pelas esteiras dos microsserviços e do repositório de infraestrutura, mais os composite actions que essas esteiras usam por dentro.
 
-Os três serviços executam o mesmo pipeline — build, testes, lint, análise de segurança, imagem e promoção —, mudando apenas a linguagem. A definição vive aqui uma vez; cada esteira chamadora tem um arquivo de poucas linhas.
+Os serviços executam o mesmo pipeline (build, testes, lint, análise de segurança, imagem e promoção), mudando apenas a linguagem. A definição vive aqui uma vez; cada esteira chamadora tem um arquivo de poucas linhas.
 
 ## Origem
 
-Este repositório é a cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, onde ele foi construído e validado ao longo das Fases 3 e 4. Os workflows chegaram aqui **sem alteração**; as adaptações para a SolidaryTech entram como tags novas.
+Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
 
-A documentação em `docs/` e os exemplos em `example/` ainda descrevem o ToggleMaster: nomes de serviço, repositório GitOps e versões. Eles são atualizados junto com cada workflow que for adaptado.
-
-## O que precisa mudar
+## O que mudou na v1.0.0
 
 | Mudança | Por quê |
 |---|---|
-| **`go-ci` e `python-ci` rodando num subdiretório** | No ToggleMaster cada serviço tinha o próprio repositório, e os workflows rodam na raiz. Aqui os três serviços moram juntos em [`solidarytech-microservices`](https://github.com/fiap-hackathon-dclt/solidarytech-microservices). Não basta um `working-directory`: o contexto do build Docker, o alvo do Trivy e o diretório do linter também mudam |
-| **Default do `cd`** | O input `gitops-repository` tem como padrão `fiap-tech-challenge-devops/togglemaster-gitops`. Passa a ser o [`solidarytech-gitops`](https://github.com/fiap-hackathon-dclt/solidarytech-gitops) |
+| **`go-ci` e `python-ci` num subdiretório** (`working-directory`) | Os serviços moram juntos em [`solidarytech-microservices`](https://github.com/fiap-hackathon-dclt/solidarytech-microservices) ([ADR 0001](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0001-servicos-juntos-plataforma-separada.md)). Build, testes, SAST, SCA, linter e contexto do Docker passam a rodar na pasta do serviço |
+| **Versão do Go lida do `go.mod`**; Python com padrão `3.13` | Uma fonte só da versão ([ADR 0006](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0006-go-1-27-python-3-13.md)). O input `go-version` foi removido |
+| **Gosec por `go install`, na v2.30.0** | A action roda Go 1.26 e aprova sem analisar código Go 1.27 ([desafio 0005](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/desafios/0005-gosec-aprova-sem-analisar.md)) |
+| **Trivy pela linha de comando** (`setup-trivy`) | A action carrega configuração de uma chamada para a outra no mesmo job |
+| **Relatórios JSON antes dos gates, enviados ao S3** (`reports-bucket`) | Destino dos achados no DefectDojo ([ADRs 0019](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0019-relatorios-no-s3-importados-pelo-keda.md) e [0022](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0022-relatorios-antes-dos-gates-e-produto-por-servico.md)) |
+| **`publish`** | Constrói e escaneia sem tocar na AWS até o ECR existir |
+| **Cache do build no GitHub Actions**, por serviço | [ADR 0005](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0005-imagens-minimas-com-cache.md) |
+| **Default do `cd`**: [`solidarytech-gitops`](https://github.com/fiap-hackathon-dclt/solidarytech-gitops) | Antes apontava para o repositório GitOps do ToggleMaster |
+
+O raciocínio completo está na [ADR 0021](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0021-workflows-reutilizaveis-v1.md). Os workflows de Terraform ainda são os do ToggleMaster e serão adaptados na frente de IaC.
 
 ## Workflow ou action?
 
@@ -53,7 +59,7 @@ Faz parte de um conjunto de quatro repositórios de plataforma:
 
 | serviço | esteira |
 |---|---|
-| `donation-service` | [`go-ci`](docs/go-ci/) |
+| `donation-service`, `analytics-service` | [`go-ci`](docs/go-ci/) |
 | `ngo-service`, `volunteer-service` | [`python-ci`](docs/python-ci/) |
 
 O `plan` roda os stages em **matriz** — a ordem é irrelevante e paralelo é vantagem. O `apply` e o `destroy` aplicam **um stage por chamada**, e a ordem fica no caller com `needs:`, porque matriz não encadeia dependência.
@@ -107,14 +113,22 @@ Sempre por **tag**, nunca por `main`: um commit aqui não deve alterar o comport
 ```yaml
 jobs:
   ci:
-    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/go-ci.yml@vX.Y.Z
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/go-ci.yml@v1.0.0
     with:
+      working-directory: donation-service
       ecr-repository: solidarytech/donation-service
     secrets:
       AWS_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
 ```
 
+O caller completo, com filtro de caminho e concorrência, está em [`docs/go-ci/example/caller.yml`](docs/go-ci/example/caller.yml).
+
 > **Atenção ao nome dos checks.** Um workflow chamado reporta como `<job do caller> / <job do chamado>` — com o job acima chamado `ci`, os checks viram `ci / Build and Unit Test` e assim por diante. Se houver ruleset exigindo status checks, ele precisa listar exatamente esses nomes, prefixo incluído. Renomear o job do caller quebra o merge de todos os PRs abertos.
+
+> **Vários serviços no mesmo repositório.** Duas armadilhas que não existiam com um repositório por serviço:
+>
+> - **Concorrência:** o grupo precisa incluir `${{ github.workflow }}`. Com um grupo só por branch, o CI de um serviço cancela o dos outros.
+> - **Checks obrigatórios com filtro de caminho:** um PR que não toca um serviço não roda o CI dele, e um ruleset que exija aquele check deixa o PR esperando para sempre.
 
 ## Esteira de IaC
 
@@ -129,7 +143,9 @@ O plano é **descartado** ao fim do run: não vira artifact e não é reaplicado
 | **Build & test** | `go build`, `go test` | `compileall`, `pytest` se houver teste |
 | **Lint** | `golangci-lint` | `ruff` |
 | **Segurança** | `gitleaks`, `gosec`, `trivy fs` | `gitleaks`, `bandit`, `trivy fs` |
-| **Imagem** | build, `trivy image` e `docker push`, num job só | idem |
+| **Imagem** | build com cache, `trivy image` e `docker push`, num job só | idem |
+
+Cada scanner gera primeiro um relatório JSON com todas as severidades, que vai ao S3 quando há `reports-bucket`, e só depois roda o gate.
 
 O `python-ci` **pula** os testes quando não encontra nenhum `test_*.py`, e só registra "Nenhum teste unitário encontrado". Os serviços da SolidaryTech chegaram sem testes; até que existam, a etapa de testes passa sem testar nada.
 
@@ -140,7 +156,7 @@ Vulnerabilidade de severidade **CRITICAL** falha o pipeline imediatamente. Não 
 | ferramenta | procura | reprova? |
 |---|---|---|
 | `gitleaks` | **segredo versionado** — chave commitada por engano | sim |
-| `gosec` / `bandit` | SAST — padrão inseguro no código | não, só reporta |
+| `gosec` / `bandit` | SAST — padrão inseguro no código | não, só relatório |
 | `trivy fs` | SCA — CVE nas dependências declaradas | sim, em `CRITICAL` |
 | `trivy image` | CVE na imagem montada, incluindo o sistema-base | sim, em `CRITICAL` |
 
@@ -174,5 +190,5 @@ Quem decide o que roda é o CD, e só ele — a promoção acontece quando a tag
 
 | Segredo | Uso |
 |---|---|
-| `AWS_ROLE_ARN` | Role assumida via OIDC para login no ECR. É um ARN, não uma credencial |
+| `AWS_ROLE_ARN` | Role assumida via OIDC para publicar no ECR e enviar relatórios ao S3. É um ARN, não uma credencial, e só é necessário com `publish` ou `reports-bucket` |
 | `GITOPS_TOKEN` | Escrita no repositório GitOps — o `GITHUB_TOKEN` padrão não alcança outro repositório |
