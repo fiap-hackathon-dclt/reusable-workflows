@@ -166,11 +166,12 @@ jobs:
       - name: Report - Gitleaks
         run: gitleaks dir . --redact --exit-code 0 --report-format json --report-path "$REPORTS_DIR/gitleaks.json"
 
+      # Os testes ficam fora: neles o assert é o normal, e cada um viraria um B101 falso no DefectDojo.
       - name: Report - Bandit (SAST)
         working-directory: ${{ inputs.working-directory }}
         run: |
-          bandit -r . -f json -o "$REPORTS_DIR/bandit.json" --exit-zero
-          bandit -r . -ll --exit-zero
+          bandit -r . -x ./tests,./conftest.py -f json -o "$REPORTS_DIR/bandit.json" --exit-zero
+          bandit -r . -x ./tests,./conftest.py -ll --exit-zero
 
       - name: Report - Trivy fs (SCA)
         run: trivy fs --format json --output "$REPORTS_DIR/trivy-fs.json" --exit-code 0 "${{ inputs.working-directory }}"

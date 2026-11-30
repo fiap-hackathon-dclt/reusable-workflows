@@ -8,6 +8,12 @@ Os serviços executam o mesmo pipeline (build, testes, lint, análise de seguran
 
 Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
 
+## O que mudou na v1.1.0
+
+| Mudança | Por quê |
+|---|---|
+| **`python-ci`: `tests/` e `conftest.py` fora do Bandit** | Os `assert` dos testes geravam `B101` falsos, mais de 90% do relatório enviado ao DefectDojo ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)) |
+
 ## O que mudou na v1.0.0
 
 | Mudança | Por quê |
