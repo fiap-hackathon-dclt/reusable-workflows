@@ -12,7 +12,7 @@ Consumido pelo `ngo-service` e pelo `volunteer-service`. Para os serviços em Go
 ```yaml
 jobs:
   ci:
-    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/python-ci.yml@v1.0.0
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/python-ci.yml@v1.1.0
     with:
       working-directory: ngo-service
       ecr-repository: solidarytech/ngo-service
@@ -42,7 +42,9 @@ Depois, havendo `test_*.py` ou `*_test.py`, roda o `pytest`. Não havendo, regis
 
 ## Bandit
 
-Roda duas vezes: uma gera o `bandit.json` com todas as severidades, para o DefectDojo; a outra, com `-ll`, mostra no log só o que é de severidade média para cima. Nenhuma das duas reprova: SAST em Python acusa muito padrão intencional, como `subprocess` e `assert` em teste, e travar por isso viraria ruído que se aprende a ignorar.
+Roda duas vezes: uma gera o `bandit.json` com todas as severidades, para o DefectDojo; a outra, com `-ll`, mostra no log só o que é de severidade média para cima. Nenhuma das duas reprova: SAST em Python acusa muito padrão intencional, como `subprocess`, e travar por isso viraria ruído que se aprende a ignorar.
+
+A pasta `tests/` e o `conftest.py` ficam fora do Bandit. Nos testes, `assert` é o jeito normal de conferir um resultado, e cada um geraria um `B101` (uso de `assert`) falso: no `ngo-service`, eram 16 dos 17 achados do relatório. Os testes não vão para a imagem, e segredos em teste continuam cobertos pelo Gitleaks ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)).
 
 ## O que o workflow espera do repositório consumidor
 
