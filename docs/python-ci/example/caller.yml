@@ -30,13 +30,15 @@ concurrency:
 
 jobs:
   ci:
-    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/python-ci.yml@v1.1.0
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/python-ci.yml@v2.1.0
     with:
       working-directory: ngo-service
       ecr-repository: solidarytech/ngo-service
-      # false até existir o ECR: constrói e escaneia sem acessar a AWS.
-      publish: false
+      publish: true
       # Vazio até existir o bucket de relatórios (ADR 0019).
       reports-bucket: ""
+      # O estágio final tem o apk upgrade; com cache, as correções do Alpine não entrariam.
+      no-cache-stages: runtime
     secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+      # Gravada pela stage foundation do solidarytech-iac.
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
