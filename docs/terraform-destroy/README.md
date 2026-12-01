@@ -12,12 +12,12 @@ Um stage por chamada, encadeado com `needs:` no caller — mesma forma do [`terr
 ```yaml
 jobs:
   addons:
-    uses: .../terraform-destroy.yml@v1.1.1
+    uses: .../terraform-destroy.yml@v2.0.0
     with: { stage: addons, eks-cleanup: true, ... }
 
   infra:
     needs: addons
-    uses: .../terraform-destroy.yml@v1.1.1
+    uses: .../terraform-destroy.yml@v2.0.0
     with: { stage: infra, ... }
 ```
 
@@ -60,4 +60,4 @@ A confirmação por texto digitado (`confirm: DESTROY`) fica no caller, como um 
 
 ## O que sobrevive
 
-O bucket de state não é destruído: ele pertence ao stage de bootstrap, que não faz parte desta cadeia. Repositórios ECR também sobrevivem, se estiverem no bootstrap — o que evita o `RepositoryNotEmptyException` quando há imagem publicada.
+Na SolidaryTech, o bucket de state nasce do script de bootstrap, fora do Terraform, e não faz parte desta cadeia. Os repositórios ECR e a role de CI ficam na stage `foundation`, que também não entra no destroy: as imagens sobrevivem, e o `RepositoryNotEmptyException` de um ECR com imagem publicada não trava a cadeia.

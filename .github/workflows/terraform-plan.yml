@@ -1,7 +1,7 @@
 name: Terraform — Plan
 
 # Esteira de plano para repositórios de IaC. Doc e exemplo: docs/terraform-plan/
-# O plano é descartado ao fim do run: nunca vira artifact.
+# O plano é descartado ao fim do run: nunca vira artifact nem arquivo binário.
 
 on:
   workflow_call:
@@ -10,18 +10,18 @@ on:
         description: >-
           JSON com os stages a planejar. Cada entrada precisa de "stage" (o
           diretório) e "required" (se a falha do plano reprova o job).
-          Ex.: '[{"stage":"infra","required":true},{"stage":"addons","required":false}]'
+          Ex.: '[{"stage":"foundation","required":true},{"stage":"infra","required":false}]'
         type: string
         required: true
-      summary-stage:
-        description: "Qual stage recebe o resumo por IA. Vazio desliga o resumo."
-        type: string
-        required: false
-        default: "infra"
       state-bucket-prefix:
         description: "Bucket do state, resolvido como <prefix>-<ACCOUNT_ID>."
         type: string
         required: true
+      state-kms-key-arn:
+        description: "Chave KMS que criptografa o state. Vazio, vale a criptografia padrão do bucket."
+        type: string
+        required: false
+        default: ""
       aws-region:
         description: "Região onde o state e os recursos vivem."
         type: string
@@ -31,12 +31,7 @@ on:
         description: "Versão do Terraform instalada nos jobs."
         type: string
         required: false
-        default: "1.15.8"
-      openai-model:
-        description: "Modelo usado no resumo por IA."
-        type: string
-        required: false
-        default: "gpt-5.6-terra"
+        default: "1.17.2"
       trivy-config:
         description: "Caminho do arquivo de configuração do Trivy, relativo à raiz do repositório."
         type: string
@@ -52,9 +47,6 @@ on:
       aws-oidc-role-arn:
         description: "Role assumida por federação OIDC."
         required: true
-      openai-api-key:
-        description: "Chave da OpenAI. Ausente, o resumo simplesmente não aparece."
-        required: false
 
       tf-vars:
         description: |
@@ -103,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
- 
+
       - name: Trivy (IaC misconfiguration)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -148,11 +140,16 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ matrix.stage }}
+        env:
+          BUCKET: ${{ steps.backend.outputs.bucket }}
+          REGION: ${{ inputs.aws-region }}
+          KMS_KEY: ${{ inputs.state-kms-key-arn }}
         run: |
-          terraform init -input=false \
-            -backend-config="bucket=${{ steps.backend.outputs.bucket }}" \
-            -backend-config="region=${{ inputs.aws-region }}" \
-            -backend-config="use_lockfile=true"
+          args=(-backend-config="bucket=${BUCKET}" -backend-config="region=${REGION}" -backend-config="use_lockfile=true")
+          if [ -n "$KMS_KEY" ]; then
+            args+=(-backend-config="encrypt=true" -backend-config="kms_key_id=${KMS_KEY}")
+          fi
+          terraform init -input=false "${args[@]}"
 
       # Valores que não podem viver no repositório. O add-mask garante que
       # não apareçam no log nem se o Terraform os ecoar.
@@ -173,19 +170,8 @@ jobs:
         working-directory: ${{ matrix.stage }}
         continue-on-error: ${{ !matrix.required }}
         run: |
-          terraform plan -input=false -lock=false -no-color -out=tfplan 2>&1 | tee plan.txt
+          terraform plan -input=false -lock=false -no-color 2>&1 | tee plan.txt
           exit "${PIPESTATUS[0]}"
-   
-      - name: Resumo do plano por IA
-        id: resumo_ia
-        if: inputs.summary-stage != '' && matrix.stage == inputs.summary-stage && steps.plan.outcome == 'success'
-        continue-on-error: true
-        uses: fiap-tech-challenge-devops/reusable-workflows/actions/terraform-plan-summary@v1.1.1
-        with:
-          api-key: ${{ secrets.openai-api-key }}
-          working-directory: ${{ matrix.stage }}
-          model: ${{ inputs.openai-model }}
-          label: ${{ matrix.stage }}
 
       - name: Resumo do plano
         if: always()
@@ -206,11 +192,6 @@ jobs:
             echo ""
             if [ -n "$NOTA" ]; then
               echo "$NOTA"
-              echo ""
-            fi
-            # Acima do plano, não no lugar dele. Vem pronto do action.
-            if [ -s "$STAGE/resumo-ia.md" ]; then
-              cat "$STAGE/resumo-ia.md"
               echo ""
             fi
             echo '<details><summary>Ver plano</summary>'
@@ -239,12 +220,6 @@ jobs:
               plan = 'Nenhuma saída de plan — o step não chegou a executar.';
             }
 
-            // Pode faltar: secret ausente, API fora, resposta sem texto.
-            let resumo = '';
-            try {
-              resumo = fs.readFileSync(stage + '/resumo-ia.md', 'utf8').trim();
-            } catch (e) { /* sem resumo — segue com o plano puro */ }
-
             // Limite de 65536 caracteres no corpo do comentário.
             const LIMIT = 60000;
             if (plan.length > LIMIT) {
@@ -262,7 +237,6 @@ jobs:
             const body = [
               '### ' + icon + ' Terraform plan — `' + stage + '`',
               note,
-              resumo,
               '<details><summary>Ver plano</summary>',
               '',
               '```terraform',

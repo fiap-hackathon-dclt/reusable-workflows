@@ -37,28 +37,27 @@ jobs:
   # não há PR nem plano para ler antes de um destroy.
   addons:
     needs: guard
-    uses: fiap-tech-challenge-devops/reusable-workflows/.github/workflows/terraform-destroy.yml@v1.1.1
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/terraform-destroy.yml@v2.0.0
     with:
       stage: addons
-      state-bucket-prefix: togglemaster-iac-tfstate
+      state-bucket-prefix: solidarytech-iac-tfstate
+      state-kms-key-arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
       environment: production
       eks-cleanup: true
-      eks-cluster-ssm-parameter: /togglemaster/iac/cluster-name
+      eks-cluster-ssm-parameter: /solidarytech/iac/cluster-name
       aws-region: us-east-1
-      terraform-version: "1.15.8"
+      terraform-version: "1.17.2"
     secrets:
-      aws-oidc-role-arn: ${{ secrets.AWS_OIDC_ROLE_ARN_VITAO }}
+      aws-oidc-role-arn: ${{ vars.AWS_IAC_APPLY_ROLE_ARN }}
 
   infra:
     needs: addons
-    uses: fiap-tech-challenge-devops/reusable-workflows/.github/workflows/terraform-destroy.yml@v1.1.1
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/terraform-destroy.yml@v2.0.0
     with:
       stage: infra
-      state-bucket-prefix: togglemaster-iac-tfstate
+      state-bucket-prefix: solidarytech-iac-tfstate
+      state-kms-key-arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
       aws-region: us-east-1
-      terraform-version: "1.15.8"
+      terraform-version: "1.17.2"
     secrets:
-      aws-oidc-role-arn: ${{ secrets.AWS_OIDC_ROLE_ARN_VITAO }}
-      # O destroy também carrega as variáveis. Sem isto, variável
-      # obrigatória sem default reprova e o stage fica de pé.
-      tf-vars: ${{ secrets.TF_VARS_INFRA }}
+      aws-oidc-role-arn: ${{ vars.AWS_IAC_APPLY_ROLE_ARN }}

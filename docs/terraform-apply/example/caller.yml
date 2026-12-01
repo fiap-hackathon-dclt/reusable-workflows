@@ -27,24 +27,26 @@ concurrency:
 
 jobs:
   infra:
-    uses: fiap-tech-challenge-devops/reusable-workflows/.github/workflows/terraform-apply.yml@v1.1.1
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/terraform-apply.yml@v2.0.0
     with:
       stage: infra
-      state-bucket-prefix: togglemaster-iac-tfstate
+      state-bucket-prefix: solidarytech-iac-tfstate
+      state-kms-key-arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
       aws-region: us-east-1
-      terraform-version: "1.15.8"
+      terraform-version: "1.17.2"
     secrets:
-      aws-oidc-role-arn: ${{ secrets.AWS_OIDC_ROLE_ARN_VITAO }}
+      aws-oidc-role-arn: ${{ vars.AWS_IAC_APPLY_ROLE_ARN }}
 
   # needs: é o que garante a ordem. Sem ele os dois rodariam em paralelo e o
   # addons falharia — ele lê do SSM parâmetros que o infra ainda não criou.
   addons:
     needs: infra
-    uses: fiap-tech-challenge-devops/reusable-workflows/.github/workflows/terraform-apply.yml@v1.1.1
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/terraform-apply.yml@v2.0.0
     with:
       stage: addons
-      state-bucket-prefix: togglemaster-iac-tfstate
+      state-bucket-prefix: solidarytech-iac-tfstate
+      state-kms-key-arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
       aws-region: us-east-1
-      terraform-version: "1.15.8"
+      terraform-version: "1.17.2"
     secrets:
-      aws-oidc-role-arn: ${{ secrets.AWS_OIDC_ROLE_ARN_VITAO }}
+      aws-oidc-role-arn: ${{ vars.AWS_IAC_APPLY_ROLE_ARN }}
