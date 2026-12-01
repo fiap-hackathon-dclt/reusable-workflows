@@ -50,7 +50,7 @@ A pasta `tests/` e o `conftest.py` ficam fora do Bandit. Nos testes, `assert` é
 
 O cache do build reaproveita uma camada enquanto a camada de baixo e o texto da instrução não mudam. Um `RUN apk upgrade` tem sempre o mesmo texto, então o build seguinte reaproveita a camada do primeiro, e as correções publicadas depois no Alpine não entram.
 
-O input `no-cache-stages` lista os estágios do Dockerfile que o build refaz sempre (`no-cache-filters` do `build-push-action`). Os serviços Python passam `runtime`, o estágio final, que tem o `apk upgrade`. O estágio `build`, com o `pip install`, que é o pesado, continua em cache. O custo medido do `apk upgrade` é de 2 a 3 segundos por build.
+O input `no-cache-stages` lista os estágios do Dockerfile que o build refaz sempre (`no-cache-filters` do `build-push-action`). Os serviços Python passam `runtime`, o estágio final, que tem o `apk upgrade`. Os outros estágios mantêm o comportamento de cache de antes. O custo medido do `apk upgrade` é de 2 a 3 segundos por build.
 
 O nome precisa existir no Dockerfile (`FROM ... AS runtime`).
 
