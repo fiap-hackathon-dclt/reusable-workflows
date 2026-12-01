@@ -62,6 +62,7 @@ permissions:
 
 env:
   TF_IN_AUTOMATION: "true"
+  TRIVY_VERSION: v0.76.2
 
 jobs:
   validate:
@@ -96,13 +97,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Trivy (IaC misconfiguration)
-        uses: aquasecurity/trivy-action@v0.36.0
+      # Versão fixa: um Trivy mais velho que as regras pula as novas sem reprovar.
+      - uses: aquasecurity/setup-trivy@v0.3.1
         with:
-          scan-type: config
-          scan-ref: .
-          trivy-config: ${{ inputs.trivy-config }}
-          exit-code: "1"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Trivy (IaC misconfiguration)
+        env:
+          TRIVY_CONFIG: ${{ inputs.trivy-config }}
+        run: trivy config --config "$TRIVY_CONFIG" --exit-code 1 .
 
       - name: Checkov
         uses: bridgecrewio/checkov-action@v12.3115.0

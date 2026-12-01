@@ -15,6 +15,7 @@ Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](h
 | **Sem resumo do plano por IA**: saem as entradas `summary-stage`, `openai-model` e `openai-api-key`, e o composite action `terraform-plan-summary` | Decisão do projeto ([ADR 0027](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0027-esteira-de-iac-e-stage-foundation.md)). O plano completo continua no comentário do PR e no resumo do job |
 | **Terraform 1.17.2 por padrão** no plan, no apply e no destroy | As stages da SolidaryTech exigem `~> 1.17` |
 | **`state-kms-key-arn`**, opcional, nos três | Grava o state com a chave KMS criada pelo bootstrap ([ADR 0024](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0024-bootstrap-em-bash.md)) |
+| **Trivy do plan pela linha de comando, na `v0.76.2`** (`setup-trivy`) | A action instalava a 0.70.0, que pula sem reprovar as regras que exigem versão mais nova ([desafio 0011](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/desafios/0011-trivy-do-plan-pula-regras-novas.md)). Fica o mesmo jeito do `go-ci` e do `python-ci` |
 
 É versão principal porque remover entradas quebra quem as passa. O `go-ci` e o `python-ci` não mudaram: os microsserviços podem continuar na `v1.1.0`.
 
