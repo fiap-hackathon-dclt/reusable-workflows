@@ -1,12 +1,23 @@
 # reusable-workflows
 
-CI/CD compartilhado da **SolidaryTech**: workflows reutilizáveis chamados pelas esteiras dos microsserviços e do repositório de infraestrutura, mais os composite actions que essas esteiras usam por dentro.
+CI/CD compartilhado da **SolidaryTech**: workflows reutilizáveis chamados pelas esteiras dos microsserviços e do repositório de infraestrutura.
 
 Os serviços executam o mesmo pipeline (build, testes, lint, análise de segurança, imagem e promoção), mudando apenas a linguagem. A definição vive aqui uma vez; cada esteira chamadora tem um arquivo de poucas linhas.
 
 ## Origem
 
 Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
+
+## O que mudou na v2.0.0
+
+| Mudança | Por quê |
+|---|---|
+| **Sem resumo do plano por IA**: saem as entradas `summary-stage`, `openai-model` e `openai-api-key`, e o composite action `terraform-plan-summary` | Decisão do projeto ([ADR 0027](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0027-esteira-de-iac-e-stage-foundation.md)). O plano completo continua no comentário do PR e no resumo do job |
+| **Terraform 1.17.2 por padrão** no plan, no apply e no destroy | As stages da SolidaryTech exigem `~> 1.17` |
+| **`state-kms-key-arn`**, opcional, nos três | Grava o state com a chave KMS criada pelo bootstrap ([ADR 0024](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0024-bootstrap-em-bash.md)) |
+| **Trivy do plan pela linha de comando, na `v0.76.2`** (`setup-trivy`) | A action instalava a 0.70.0, que pula sem reprovar as regras que exigem versão mais nova ([desafio 0011](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/desafios/0011-trivy-do-plan-pula-regras-novas.md)). Fica o mesmo jeito do `go-ci` e do `python-ci` |
+
+É versão principal porque remover entradas quebra quem as passa. O `go-ci` e o `python-ci` não mudaram: os microsserviços podem continuar na `v1.1.0`.
 
 ## O que mudou na v1.1.0
 
@@ -40,7 +51,7 @@ As duas formas existem aqui porque resolvem problemas diferentes, e a escolha ne
 | Enxerga arquivos do chamador | não | sim |
 | Chamado com | `uses:` no nível do job | `uses:` no nível do step |
 
-A regra prática: se a peça precisa de arquivos produzidos por steps vizinhos, **tem** de ser action. Foi o que definiu o [`terraform-plan-summary`](actions/terraform-plan-summary/) — ele lê o plano binário deixado pelo step anterior, e esse arquivo não pode virar artifact porque contém valores sensíveis em texto claro.
+A regra prática: se a peça precisa de arquivos produzidos por steps vizinhos, **tem** de ser action. Hoje o repositório só tem workflows: o único action, o `terraform-plan-summary`, lia o plano binário do step anterior e saiu na v2.0.0, junto com o resumo por IA.
 
 Faz parte de um conjunto de quatro repositórios de plataforma:
 
@@ -61,7 +72,6 @@ Faz parte de um conjunto de quatro repositórios de plataforma:
 | `terraform-plan` | reusable workflow | [docs/terraform-plan/](docs/terraform-plan/) |
 | `terraform-apply` | reusable workflow | [docs/terraform-apply/](docs/terraform-apply/) |
 | `terraform-destroy` | reusable workflow | [docs/terraform-destroy/](docs/terraform-destroy/) |
-| `terraform-plan-summary` | composite action | [actions/terraform-plan-summary/](actions/terraform-plan-summary/) |
 
 | serviço | esteira |
 |---|---|
@@ -81,13 +91,6 @@ O `plan` roda os stages em **matriz** — a ordem é irrelevante e paralelo é v
 ├── terraform-apply.yml
 └── terraform-destroy.yml
 
-actions/                  ← livre; documentação e exemplo colocados
-└── terraform-plan-summary/
-    ├── action.yml            contrato
-    ├── summarize.sh
-    ├── README.md             uso e comportamento
-    └── example/caller.yml
-
 docs/                     ← documentação dos workflows, que não cabe junto deles
 ├── go-ci/
 ├── python-ci/
@@ -96,7 +99,7 @@ docs/                     ← documentação dos workflows, que não cabe junto 
 └── terraform-destroy/
 ```
 
-A assimetria entre `actions/` e `docs/` não é escolha: um reusable workflow é obrigado a morar plano em `.github/workflows/`, então a documentação dele vai para uma pasta paralela. Actions podem morar em qualquer lugar e ficam com tudo junto, como os módulos do [`terraform-aws-modules`](https://github.com/fiap-hackathon-dclt/terraform-aws-modules).
+A pasta paralela não é escolha: um reusable workflow é obrigado a morar plano em `.github/workflows/`, então a documentação dele vai para `docs/`. Um action novo pode morar em qualquer lugar e ficaria com tudo junto, em `actions/<nome>/`, como os módulos do [`terraform-aws-modules`](https://github.com/fiap-hackathon-dclt/terraform-aws-modules).
 
 ## Como acrescentar um workflow ou action
 

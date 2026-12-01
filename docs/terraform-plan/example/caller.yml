@@ -25,16 +25,13 @@ jobs:
   # Se houver ruleset exigindo checks, renomear aqui trava o merge.
   iac:
     name: iac
-    uses: fiap-tech-challenge-devops/reusable-workflows/.github/workflows/terraform-plan.yml@v1.1.1
+    uses: fiap-hackathon-dclt/reusable-workflows/.github/workflows/terraform-plan.yml@v2.0.0
     with:
       stages: >-
         [{"stage":"infra","required":true},{"stage":"addons","required":false}]
-      summary-stage: infra
-      state-bucket-prefix: togglemaster-iac-tfstate
+      state-bucket-prefix: solidarytech-iac-tfstate
+      state-kms-key-arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
       aws-region: us-east-1
-      terraform-version: "1.15.8"
-      openai-model: gpt-5.6-terra
+      terraform-version: "1.17.2"
     secrets:
-      aws-oidc-role-arn: ${{ secrets.AWS_OIDC_ROLE_ARN_VITAO }}
-      openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-      tf-vars: ${{ secrets.TF_VARS_INFRA }}
+      aws-oidc-role-arn: ${{ vars.AWS_IAC_PLAN_ROLE_ARN }}

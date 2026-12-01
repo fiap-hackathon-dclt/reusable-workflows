@@ -19,6 +19,11 @@ on:
         description: "Bucket do state, resolvido como <prefix>-<ACCOUNT_ID>."
         type: string
         required: true
+      state-kms-key-arn:
+        description: "Chave KMS que criptografa o state. Vazio, vale a criptografia padrão do bucket."
+        type: string
+        required: false
+        default: ""
       eks-cleanup:
         description: "Limpar os recursos do cluster antes do destroy. Ligue apenas no primeiro stage da cadeia."
         type: boolean
@@ -43,7 +48,7 @@ on:
         description: "Versão do Terraform instalada no job."
         type: string
         required: false
-        default: "1.15.8"
+        default: "1.17.2"
 
     secrets:
       aws-oidc-role-arn:
@@ -149,11 +154,16 @@ jobs:
 
       - name: Terraform init
         working-directory: ${{ inputs.stage }}
+        env:
+          BUCKET: ${{ steps.backend.outputs.bucket }}
+          REGION: ${{ inputs.aws-region }}
+          KMS_KEY: ${{ inputs.state-kms-key-arn }}
         run: |
-          terraform init -input=false \
-            -backend-config="bucket=${{ steps.backend.outputs.bucket }}" \
-            -backend-config="region=${{ inputs.aws-region }}" \
-            -backend-config="use_lockfile=true"
+          args=(-backend-config="bucket=${BUCKET}" -backend-config="region=${REGION}" -backend-config="use_lockfile=true")
+          if [ -n "$KMS_KEY" ]; then
+            args+=(-backend-config="encrypt=true" -backend-config="kms_key_id=${KMS_KEY}")
+          fi
+          terraform init -input=false "${args[@]}"
 
       # Valores que não podem viver no repositório. O add-mask garante que
       # não apareçam no log nem se o Terraform os ecoar.

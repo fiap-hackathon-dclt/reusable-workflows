@@ -12,15 +12,15 @@ A ordem entre stages vive no caller, com `needs:`:
 ```yaml
 jobs:
   infra:
-    uses: .../terraform-apply.yml@v1.1.1
-    with: { stage: infra, state-bucket-prefix: meu-projeto-tfstate }
-    secrets: { aws-oidc-role-arn: "${{ secrets.AWS_OIDC_ROLE_ARN }}" }
+    uses: .../terraform-apply.yml@v2.0.0
+    with: { stage: infra, state-bucket-prefix: solidarytech-iac-tfstate }
+    secrets: { aws-oidc-role-arn: "${{ vars.AWS_IAC_APPLY_ROLE_ARN }}" }
 
   addons:
     needs: infra
-    uses: .../terraform-apply.yml@v1.1.1
-    with: { stage: addons, state-bucket-prefix: meu-projeto-tfstate }
-    secrets: { aws-oidc-role-arn: "${{ secrets.AWS_OIDC_ROLE_ARN }}" }
+    uses: .../terraform-apply.yml@v2.0.0
+    with: { stage: addons, state-bucket-prefix: solidarytech-iac-tfstate }
+    secrets: { aws-oidc-role-arn: "${{ vars.AWS_IAC_APPLY_ROLE_ARN }}" }
 ```
 
 Matriz não serve aqui: as pernas rodam em paralelo e não há como encadear `needs:` entre elas. Um stage por chamada resolve a ordem e ainda deixa acrescentar um terceiro sem tocar no workflow compartilhado.
