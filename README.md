@@ -8,6 +8,14 @@ Os serviços executam o mesmo pipeline (build, testes, lint, análise de seguran
 
 Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
 
+## O que mudou na v2.1.0
+
+| Mudança | Por quê |
+|---|---|
+| **`python-ci`: input `no-cache-stages`**, vazio por padrão | O cache do build reaproveitava a camada do `apk upgrade`, e as correções publicadas depois no Alpine não entravam na imagem ([ADR 0028](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0028-alpine-atualizado-a-cada-build.md)). Os estágios listados são refeitos a cada build |
+
+Compatível com a v2.0.0: quem não passa o input continua com tudo em cache.
+
 ## O que mudou na v2.0.0
 
 | Mudança | Por quê |

@@ -38,6 +38,12 @@ on:
         type: string
         default: ""
 
+      no-cache-stages:
+        description: "Estagios do Dockerfile refeitos sem cache a cada build, separados por virgula. Vazio, tudo usa cache"
+        required: false
+        type: string
+        default: ""
+
     secrets:
       AWS_ROLE_ARN:
         description: "ARN da role assumida por OIDC. Necessario quando publish e true ou reports-bucket esta preenchido. Nao e uma credencial."
@@ -264,6 +270,7 @@ jobs:
           tags: ${{ steps.img.outputs.uri }}
           cache-from: type=gha,scope=${{ steps.prep.outputs.service }}
           cache-to: type=gha,mode=max,scope=${{ steps.prep.outputs.service }}
+          no-cache-filters: ${{ inputs.no-cache-stages }}
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@v0.3.1
