@@ -18,7 +18,7 @@ jobs:
       ecr-repository: solidarytech/donation-service
       publish: false
     secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
 ```
 
 ## Inputs e secrets
