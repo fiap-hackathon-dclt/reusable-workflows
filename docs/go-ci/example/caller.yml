@@ -4,19 +4,19 @@
 # Um caller não roda isolado: precisa do evento, dos secrets e da conta AWS do
 # repositório que o hospeda.
 
-name: donation-service CI
+name: donation-service
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "donation-service/**"
-      - ".github/workflows/donation-service-ci.yml"
+      - ".github/workflows/donation-service.yml"
   push:
     branches: [main]
     paths:
       - "donation-service/**"
-      - ".github/workflows/donation-service-ci.yml"
+      - ".github/workflows/donation-service.yml"
 
 permissions:
   id-token: write
@@ -39,4 +39,4 @@ jobs:
       # Vazio até existir o bucket de relatórios (ADR 0019).
       reports-bucket: ""
     secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}

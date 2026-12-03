@@ -4,19 +4,19 @@
 # Um caller não roda isolado: precisa do evento, das variables e da conta AWS do
 # repositório que o hospeda.
 
-name: donation-service CI
+name: donation-service
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "donation-service/**"
-      - ".github/workflows/donation-service-ci.yml"
+      - ".github/workflows/donation-service.yml"
   push:
     branches: [main]
     paths:
       - "donation-service/**"
-      - ".github/workflows/donation-service-ci.yml"
+      - ".github/workflows/donation-service.yml"
 
 permissions:
   id-token: write

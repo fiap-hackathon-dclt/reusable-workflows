@@ -4,19 +4,19 @@
 # Um caller não roda isolado: precisa do evento, dos secrets e da conta AWS do
 # repositório que o hospeda.
 
-name: ngo-service CI
+name: ngo-service
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "ngo-service/**"
-      - ".github/workflows/ngo-service-ci.yml"
+      - ".github/workflows/ngo-service.yml"
   push:
     branches: [main]
     paths:
       - "ngo-service/**"
-      - ".github/workflows/ngo-service-ci.yml"
+      - ".github/workflows/ngo-service.yml"
 
 permissions:
   id-token: write
