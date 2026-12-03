@@ -8,6 +8,17 @@ Os serviços executam o mesmo pipeline (build, testes, lint, análise de seguran
 
 Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
 
+## O que mudou na v3.0.0
+
+| Mudança | Por quê |
+|---|---|
+| **`cd`: sai o secret `GITOPS_TOKEN`, entra o `AWS_ROLE_ARN`** | A credencial do CD passa a ser uma deploy key do repositório GitOps, guardada no SSM e lida depois do OIDC. O GitHub não guarda segredo nenhum ([ADR 0035](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0035-cd-automatico-com-deploy-key-no-ssm.md)) |
+| **`cd`: push por SSH, com até 3 tentativas** | Dois serviços promovidos no mesmo minuto: o segundo push é recusado, e o `pull --rebase` resolve, porque cada serviço mexe só no próprio arquivo |
+| **`cd`: `image-tag` só aceita o SHA completo** | Uma tag mutável, como `latest`, quebra a rastreabilidade e esconde a versão nova do Argo CD |
+| **`cd`: o commit no GitOps leva o link do commit de origem e da execução** | Do estado do cluster até o build em um clique |
+
+É versão principal porque o `cd` deixa de aceitar o `GITOPS_TOKEN` e passa a exigir o `AWS_ROLE_ARN`. O `go-ci`, o `python-ci` e os workflows de Terraform não mudaram.
+
 ## O que mudou na v2.1.0
 
 | Mudança | Por quê |
@@ -76,7 +87,7 @@ Faz parte de um conjunto de quatro repositórios de plataforma:
 |---|---|---|
 | `go-ci` | reusable workflow | [docs/go-ci/](docs/go-ci/) |
 | `python-ci` | reusable workflow | [docs/python-ci/](docs/python-ci/) |
-| `cd` | reusable workflow | — |
+| `cd` | reusable workflow | [docs/cd/](docs/cd/) |
 | `terraform-plan` | reusable workflow | [docs/terraform-plan/](docs/terraform-plan/) |
 | `terraform-apply` | reusable workflow | [docs/terraform-apply/](docs/terraform-apply/) |
 | `terraform-destroy` | reusable workflow | [docs/terraform-destroy/](docs/terraform-destroy/) |
@@ -102,6 +113,7 @@ O `plan` roda os stages em **matriz** — a ordem é irrelevante e paralelo é v
 docs/                     ← documentação dos workflows, que não cabe junto deles
 ├── go-ci/
 ├── python-ci/
+├── cd/
 ├── terraform-plan/
 ├── terraform-apply/
 └── terraform-destroy/
@@ -135,10 +147,10 @@ jobs:
       working-directory: donation-service
       ecr-repository: solidarytech/donation-service
     secrets:
-      AWS_ROLE_ARN: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
 ```
 
-O caller completo, com filtro de caminho e concorrência, está em [`docs/go-ci/example/caller.yml`](docs/go-ci/example/caller.yml).
+O `AWS_ROLE_ARN` é um ARN, não uma credencial: o caller passa a variable que a stage `foundation` grava ([ADR 0025](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0025-variables-pelo-terraform-segredos-na-aws.md)). O caller completo, com filtro de caminho e concorrência, está em [`docs/go-ci/example/caller.yml`](docs/go-ci/example/caller.yml); com o CD junto, em [`docs/cd/example/caller.yml`](docs/cd/example/caller.yml).
 
 > **Atenção ao nome dos checks.** Um workflow chamado reporta como `<job do caller> / <job do chamado>` — com o job acima chamado `ci`, os checks viram `ci / Build and Unit Test` e assim por diante. Se houver ruleset exigindo status checks, ele precisa listar exatamente esses nomes, prefixo incluído. Renomear o job do caller quebra o merge de todos os PRs abertos.
 
@@ -195,7 +207,7 @@ A fronteira está em **publicar a imagem** versus **apontar o cluster para ela**
 
 | | CI (`go-ci`, `python-ci`) | CD (`cd`) |
 |---|---|---|
-| Roda em | pull request **e** push para `main` | apenas push para `main` |
+| Roda em | pull request **e** push para `main` | apenas push para `main`, como job `cd` do mesmo workflow, depois do `ci` |
 | Faz | build, teste, lint, scans e imagem — **publica no ECR só no push** | atualiza a tag da imagem no repositório GitOps |
 | Efeito no cluster | nenhum | o Argo CD detecta o commit e sincroniza |
 
@@ -207,5 +219,6 @@ Quem decide o que roda é o CD, e só ele — a promoção acontece quando a tag
 
 | Segredo | Uso |
 |---|---|
-| `AWS_ROLE_ARN` | Role assumida via OIDC para publicar no ECR e enviar relatórios ao S3. É um ARN, não uma credencial, e só é necessário com `publish` ou `reports-bucket` |
-| `GITOPS_TOKEN` | Escrita no repositório GitOps — o `GITHUB_TOKEN` padrão não alcança outro repositório |
+| `AWS_ROLE_ARN` | Role assumida via OIDC. No CI, publica no ECR e envia relatórios ao S3, e só é necessária com `publish` ou `reports-bucket`. No CD, lê a deploy key do repositório GitOps no SSM. É um ARN, não uma credencial |
+
+O CD não usa secret do GitHub para escrever no repositório GitOps: a credencial é uma deploy key, cuja chave privada fica no SSM e é lida depois do OIDC ([`docs/cd/`](docs/cd/)).

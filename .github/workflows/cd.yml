@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       image-tag:
-        description: Tag da imagem publicada no ECR, normalmente o SHA do commit
+        description: Tag da imagem publicada no ECR. Precisa ser o SHA completo do commit, com 40 caracteres
         required: true
         type: string
       gitops-repository:
@@ -30,29 +30,64 @@ on:
         required: false
         type: string
         default: prod
+      aws-region:
+        description: Região do parâmetro SSM com a deploy key
+        required: false
+        type: string
+        default: us-east-1
+      deploy-key-parameter:
+        description: Parâmetro SecureString do SSM com a chave privada da deploy key do repositório GitOps
+        required: false
+        type: string
+        default: /solidarytech/github/gitops-deploy-key
     secrets:
-      GITOPS_TOKEN:
+      AWS_ROLE_ARN:
+        description: Role assumida por OIDC, com leitura só do parâmetro da deploy key. É um ARN, não uma credencial
         required: true
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   promote:
     name: Promote image to GitOps
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GITOPS_DIR: gitops
       TARGET_FILE: apps/${{ inputs.service-name }}/values-${{ inputs.environment }}.yaml
 
     steps:
-      - name: Checkout GitOps repository
-        uses: actions/checkout@v7
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
         with:
-          repository: ${{ inputs.gitops-repository }}
-          ref: ${{ inputs.gitops-branch }}
-          token: ${{ secrets.GITOPS_TOKEN }}
-          path: gitops
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ inputs.aws-region }}
+
+      # A chave vai do SSM direto para um arquivo 600: não passa por output, variável nem log.
+      - name: Load deploy key
+        shell: bash
+        env:
+          PARAMETER: ${{ inputs.deploy-key-parameter }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/gitops-ssh"
+          aws ssm get-parameter --name "$PARAMETER" --with-decryption \
+            --query Parameter.Value --output text > "$RUNNER_TEMP/gitops-ssh/key"
+          while IFS= read -r line; do [ -z "$line" ] || echo "::add-mask::$line"; done < "$RUNNER_TEMP/gitops-ssh/key"
+          # Chaves do host pela API, sobre TLS: sem confiar no primeiro ssh-keyscan.
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/gitops-ssh/known_hosts"
+          echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/gitops-ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/gitops-ssh/known_hosts -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+
+      - name: Clone GitOps repository
+        shell: bash
+        env:
+          REPOSITORY: ${{ inputs.gitops-repository }}
+          BRANCH: ${{ inputs.gitops-branch }}
+        run: git clone -q --branch "$BRANCH" "git@github.com:${REPOSITORY}.git" gitops
 
       - name: Display deployment context
         shell: bash
@@ -77,8 +112,11 @@ jobs:
         env:
           SERVICE_NAME: ${{ inputs.service-name }}
           ENVIRONMENT: ${{ inputs.environment }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
         run: |
           set -euo pipefail
+          # Só o SHA completo do commit: a tag precisa mudar a cada versão e apontar para um commit.
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::image-tag precisa ser o SHA completo do commit, veio: $IMAGE_TAG"; exit 1; }
           FILE="apps/${SERVICE_NAME}/values-${ENVIRONMENT}.yaml"
           if [ ! -f "gitops/$FILE" ]; then
             echo "Arquivo de values não encontrado: gitops/$FILE"
@@ -175,27 +213,34 @@ jobs:
         env:
           SERVICE_NAME: ${{ inputs.service-name }}
           IMAGE_TAG: ${{ inputs.image-tag }}
-          ENVIRONMENT: ${{ inputs.environment }}
+          BRANCH: ${{ inputs.gitops-branch }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          FILE="apps/${SERVICE_NAME}/values-${ENVIRONMENT}.yaml"
-          git -C gitops config user.name "github-actions[bot]"
-          git -C gitops config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C gitops add "$FILE"
-
-          if git -C gitops diff --cached --quiet; then
-            echo "No change to promote. Image tag already present."
+          cd gitops
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$TARGET_FILE"
+          if git diff --cached --quiet; then
+            echo "Nada a promover: a tag já está no values."
             exit 0
           fi
-
-          git -C gitops status --short
-          git -C gitops commit -m "chore: promote ${SERVICE_NAME} to ${IMAGE_TAG}"
-          git -C gitops push origin HEAD:${{ inputs.gitops-branch }}
-
-          echo "✅ GitOps promotion committed and pushed to branch ${{ inputs.gitops-branch }}"
+          git commit -q -m "chore: promote ${SERVICE_NAME} to ${IMAGE_TAG}" -m "Origem: ${SOURCE_URL}" -m "Run: ${RUN_URL}"
+          # Outro serviço pode gravar no meio; cada um mexe só no próprio arquivo, e o rebase não conflita.
+          for attempt in 1 2 3; do
+            git push -q origin "HEAD:${BRANCH}" && exit 0
+            [ "$attempt" -eq 3 ] && break
+            sleep $((attempt * 5))
+            git pull -q --rebase origin "$BRANCH"
+          done
+          echo "::error::push recusado 3 vezes na ${BRANCH} do repositório GitOps"
+          exit 1
 
       - name: Summary
         shell: bash
+        env:
+          COMMIT_BASE: ${{ github.server_url }}/${{ inputs.gitops-repository }}/commit
         run: |
           echo "### ✅ Deployment promoted" >> "$GITHUB_STEP_SUMMARY"
           echo "- Service: ${{ inputs.service-name }}" >> "$GITHUB_STEP_SUMMARY"
@@ -204,4 +249,10 @@ jobs:
           echo "- Target file: apps/${{ inputs.service-name }}/values-${{ inputs.environment }}.yaml" >> "$GITHUB_STEP_SUMMARY"
           echo "- GitOps repository: ${{ inputs.gitops-repository }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GitOps branch: ${{ inputs.gitops-branch }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- GitOps commit: ${COMMIT_BASE}/$(git -C gitops rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Argo CD will sync the cluster from this GitOps change." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove deploy key
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/gitops-ssh"
