@@ -1,6 +1,6 @@
 # python-ci
 
-Esteira de CI dos microsserviços em Python: build, teste, lint, varredura de segurança, relatórios, imagem e publicação no ECR.
+Esteira de CI dos microsserviços em Python: build, teste, lint, varredura de segurança, imagem e publicação no ECR.
 
 Arquivo: [`.github/workflows/python-ci.yml`](../../.github/workflows/python-ci.yml)
 Exemplo: [`example/caller.yml`](example/caller.yml)
@@ -29,10 +29,10 @@ A lista completa de inputs está no bloco `on.workflow_call` de [`python-ci.yml`
 |---|---|---|
 | `build-test` | instala as dependências, `compileall` e `pytest` se houver teste | **sim** |
 | `lint` | `ruff check` | **não**, tem `continue-on-error` |
-| `security` | relatórios de Gitleaks, Bandit e Trivy fs; envio ao S3; gates | **sim**, o Gitleaks e o Trivy |
-| `image` | build com cache, relatório e gate do Trivy na imagem; publica só com `publish` e em `push` | **sim** |
+| `security` | Bandit, que só informa, e os gates do Gitleaks e do Trivy fs | **sim**, o Gitleaks e o Trivy |
+| `image` | build com cache e gate do Trivy na imagem; publica só com `publish` e em `push` | **sim** |
 
-A ordem entre os jobs, os relatórios antes dos gates, o motivo do Trivy pela linha de comando, a imagem e a autenticação são iguais aos do [`go-ci`](../go-ci/). Os relatórios são `gitleaks.json`, `bandit.json`, `trivy-fs.json` e `trivy-image.json`.
+A ordem entre os jobs, o motivo do Trivy pela linha de comando, a imagem e a autenticação são iguais aos do [`go-ci`](../go-ci/).
 
 ## Teste opcional, e por quê
 
@@ -42,9 +42,9 @@ Depois, havendo `test_*.py` ou `*_test.py`, roda o `pytest`. Não havendo, regis
 
 ## Bandit
 
-Roda duas vezes: uma gera o `bandit.json` com todas as severidades, para o DefectDojo; a outra, com `-ll`, mostra no log só o que é de severidade média para cima. Nenhuma das duas reprova: SAST em Python acusa muito padrão intencional, como `subprocess`, e travar por isso viraria ruído que se aprende a ignorar.
+Roda com `-ll`, que mostra no log só o que é de severidade média para cima, e antes dos gates. Não reprova: SAST em Python acusa muito padrão intencional, como `subprocess`, e travar por isso viraria ruído que se aprende a ignorar.
 
-A pasta `tests/` e o `conftest.py` ficam fora do Bandit. Nos testes, `assert` é o jeito normal de conferir um resultado, e cada um geraria um `B101` (uso de `assert`) falso: no `ngo-service`, eram 16 dos 17 achados do relatório. Os testes não vão para a imagem, e segredos em teste continuam cobertos pelo Gitleaks ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)).
+A pasta `tests/` e o `conftest.py` ficam fora do Bandit. Nos testes, `assert` é o jeito normal de conferir um resultado, e cada um geraria um `B101` (uso de `assert`) falso: no `ngo-service`, eram 16 dos 17 achados. Os testes não vão para a imagem, e segredos em teste continuam cobertos pelo Gitleaks ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)).
 
 ## Estágio sem cache
 
@@ -60,4 +60,4 @@ O nome precisa existir no Dockerfile (`FROM ... AS runtime`).
 |---|---|
 | `requirements.txt` e `Dockerfile` no `working-directory` | dependências, cache do pip e contexto do build |
 | Testes nomeados `test_*.py` ou `*_test.py`, se houver | o `pytest` só roda quando encontra esse padrão |
-| Secret `AWS_ROLE_ARN` | só com `publish` ou `reports-bucket` |
+| Secret `AWS_ROLE_ARN` | só com `publish` |

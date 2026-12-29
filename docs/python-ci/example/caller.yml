@@ -35,8 +35,6 @@ jobs:
       working-directory: ngo-service
       ecr-repository: solidarytech/ngo-service
       publish: true
-      # Vazio até existir o bucket de relatórios (ADR 0019).
-      reports-bucket: ""
       # O estágio final tem o apk upgrade; com cache, as correções do Alpine não entrariam.
       no-cache-stages: runtime
     secrets:

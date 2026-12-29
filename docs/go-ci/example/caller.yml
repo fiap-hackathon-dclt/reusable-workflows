@@ -36,7 +36,5 @@ jobs:
       ecr-repository: solidarytech/donation-service
       # false até existir o ECR: constrói e escaneia sem acessar a AWS.
       publish: false
-      # Vazio até existir o bucket de relatórios (ADR 0019).
-      reports-bucket: ""
     secrets:
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
