@@ -8,6 +8,16 @@ Os serviços executam o mesmo pipeline (build, testes, lint, análise de seguran
 
 Este repositório nasceu como cópia do [`reusable-workflows` do ToggleMaster](https://github.com/fiap-tech-challenge-devops/reusable-workflows) na tag `v2.4.0`, construído e validado ao longo das Fases 3 e 4. A numeração recomeça em `v1.0.0`, a primeira tag adaptada à SolidaryTech.
 
+## Na `main`, ainda sem tag
+
+| Mudança | Por quê |
+|---|---|
+| **`go-ci` e `python-ci`: sai o envio de relatórios ao S3**, com a entrada do bucket | O destino deles deixou de existir ([ADR 0116](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0116-defectdojo-aposentado.md)) |
+| **Cada scanner roda uma vez só** | O relatório à parte, em JSON, só servia ao envio. Os gates não mudam, e o Gosec e o Bandit continuam no log |
+| **O job `security` não assume mais a role da AWS** | Ela só servia ao envio |
+
+Remover uma entrada quebra quem a passa: vale com uma versão principal nova e a troca dela em cada serviço.
+
 ## O que mudou na v3.0.0
 
 | Mudança | Por quê |
@@ -42,7 +52,7 @@ Compatível com a v2.0.0: quem não passa o input continua com tudo em cache.
 
 | Mudança | Por quê |
 |---|---|
-| **`python-ci`: `tests/` e `conftest.py` fora do Bandit** | Os `assert` dos testes geravam `B101` falsos, mais de 90% do relatório enviado ao DefectDojo ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)) |
+| **`python-ci`: `tests/` e `conftest.py` fora do Bandit** | Os `assert` dos testes geravam `B101` falsos, mais de 90% do relatório ([ADR 0023](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0023-testes-fora-do-bandit.md)) |
 
 ## O que mudou na v1.0.0
 
@@ -52,7 +62,7 @@ Compatível com a v2.0.0: quem não passa o input continua com tudo em cache.
 | **Versão do Go lida do `go.mod`**; Python com padrão `3.13` | Uma fonte só da versão ([ADR 0006](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0006-go-1-27-python-3-13.md)). O input `go-version` foi removido |
 | **Gosec por `go install`, na v2.30.0** | A action roda Go 1.26 e aprova sem analisar código Go 1.27 ([desafio 0005](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/desafios/0005-gosec-aprova-sem-analisar.md)) |
 | **Trivy pela linha de comando** (`setup-trivy`) | A action carrega configuração de uma chamada para a outra no mesmo job |
-| **Relatórios JSON antes dos gates, enviados ao S3** (`reports-bucket`) | Destino dos achados no DefectDojo ([ADRs 0019](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0019-relatorios-no-s3-importados-pelo-keda.md) e [0022](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0022-relatorios-antes-dos-gates-e-produto-por-servico.md)) |
+| **Relatórios JSON antes dos gates, enviados ao S3** | Decisão superada, que sai na próxima versão ([ADRs 0019](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0019-relatorios-no-s3-importados-pelo-keda.md) e [0022](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0022-relatorios-antes-dos-gates-e-produto-por-servico.md)) |
 | **`publish`** | Constrói e escaneia sem tocar na AWS até o ECR existir |
 | **Cache do build no GitHub Actions**, por serviço | [ADR 0005](https://github.com/fiap-hackathon-dclt/.github/blob/main/docs/decisoes/0005-imagens-minimas-com-cache.md) |
 | **Default do `cd`**: [`solidarytech-gitops`](https://github.com/fiap-hackathon-dclt/solidarytech-gitops) | Antes apontava para o repositório GitOps do ToggleMaster |
@@ -174,7 +184,7 @@ O plano é **descartado** ao fim do run: não vira artifact e não é reaplicado
 | **Segurança** | `gitleaks`, `gosec`, `trivy fs` | `gitleaks`, `bandit`, `trivy fs` |
 | **Imagem** | build com cache, `trivy image` e `docker push`, num job só | idem |
 
-Cada scanner gera primeiro um relatório JSON com todas as severidades, que vai ao S3 quando há `reports-bucket`, e só depois roda o gate.
+O `gosec` e o `bandit` rodam antes dos gates: os achados deles ficam no log mesmo quando um gate reprova.
 
 O `python-ci` **pula** os testes quando não encontra nenhum `test_*.py`, e só registra "Nenhum teste unitário encontrado". Os serviços da SolidaryTech chegaram sem testes; até que existam, a etapa de testes passa sem testar nada.
 
@@ -219,6 +229,6 @@ Quem decide o que roda é o CD, e só ele — a promoção acontece quando a tag
 
 | Segredo | Uso |
 |---|---|
-| `AWS_ROLE_ARN` | Role assumida via OIDC. No CI, publica no ECR e envia relatórios ao S3, e só é necessária com `publish` ou `reports-bucket`. No CD, lê a deploy key do repositório GitOps no SSM. É um ARN, não uma credencial |
+| `AWS_ROLE_ARN` | Role assumida via OIDC. No CI, publica no ECR, e só é necessária com `publish`. No CD, lê a deploy key do repositório GitOps no SSM. É um ARN, não uma credencial |
 
 O CD não usa secret do GitHub para escrever no repositório GitOps: a credencial é uma deploy key, cuja chave privada fica no SSM e é lida depois do OIDC ([`docs/cd/`](docs/cd/)).

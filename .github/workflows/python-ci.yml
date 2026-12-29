@@ -21,7 +21,7 @@ on:
         type: string
 
       aws-region:
-        description: "Regiao da AWS do ECR e do bucket de relatorios"
+        description: "Regiao da AWS do ECR"
         required: false
         type: string
         default: "us-east-1"
@@ -32,12 +32,6 @@ on:
         type: boolean
         default: true
 
-      reports-bucket:
-        description: "Bucket S3 que recebe os relatorios dos scanners em push para a main. Vazio, nao envia"
-        required: false
-        type: string
-        default: ""
-
       no-cache-stages:
         description: "Estagios do Dockerfile refeitos sem cache a cada build, separados por virgula. Vazio, tudo usa cache"
         required: false
@@ -46,7 +40,7 @@ on:
 
     secrets:
       AWS_ROLE_ARN:
-        description: "ARN da role assumida por OIDC. Necessario quando publish e true ou reports-bucket esta preenchido. Nao e uma credencial."
+        description: "ARN da role assumida por OIDC. Necessario quando publish e true. Nao e uma credencial."
         required: false
 
 permissions:
@@ -55,7 +49,6 @@ permissions:
 
 env:
   TRIVY_VERSION: v0.76.2
-  SEND_REPORTS: ${{ inputs.reports-bucket != '' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   build-test:
@@ -140,21 +133,6 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
 
-      - name: Prepare reports
-        shell: bash
-        env:
-          WORKDIR: ${{ inputs.working-directory }}
-          REPO: ${{ github.event.repository.name }}
-          SHA: ${{ github.sha }}
-        run: |
-          service=$(basename "$WORKDIR")
-          [ "$WORKDIR" = "." ] && service="$REPO"
-          mkdir -p "$RUNNER_TEMP/reports"
-          {
-            echo "REPORTS_DIR=$RUNNER_TEMP/reports"
-            echo "REPORTS_PREFIX=$REPO/$service/$SHA"
-          } >> "$GITHUB_ENV"
-
       - name: Install Gitleaks
         run: |
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" \
@@ -169,35 +147,10 @@ jobs:
         with:
           version: ${{ env.TRIVY_VERSION }}
 
-      - name: Report - Gitleaks
-        run: gitleaks dir . --redact --exit-code 0 --report-format json --report-path "$REPORTS_DIR/gitleaks.json"
-
-      # Os testes ficam fora: neles o assert é o normal, e cada um viraria um B101 falso no DefectDojo.
+      # Os testes ficam fora: neles o assert é o normal, e cada um viraria um B101 falso.
       - name: Report - Bandit (SAST)
         working-directory: ${{ inputs.working-directory }}
-        run: |
-          bandit -r . -x ./tests,./conftest.py -f json -o "$REPORTS_DIR/bandit.json" --exit-zero
-          bandit -r . -x ./tests,./conftest.py -ll --exit-zero
-
-      - name: Report - Trivy fs (SCA)
-        run: trivy fs --format json --output "$REPORTS_DIR/trivy-fs.json" --exit-code 0 "${{ inputs.working-directory }}"
-
-      - name: Configure AWS credentials
-        id: aws
-        if: ${{ !cancelled() && env.SEND_REPORTS == 'true' }}
-        continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ inputs.aws-region }}
-
-      # Antes dos gates: um achado que reprova a esteira é o que mais precisa chegar ao DefectDojo.
-      - name: Upload reports to S3
-        if: ${{ !cancelled() && steps.aws.outcome == 'success' }}
-        continue-on-error: true
-        env:
-          BUCKET: ${{ inputs.reports-bucket }}
-        run: aws s3 cp "$REPORTS_DIR" "s3://$BUCKET/$REPORTS_PREFIX/" --recursive
+        run: bandit -r . -x ./tests,./conftest.py -ll --exit-zero
 
       - name: Gate - Gitleaks
         run: gitleaks dir . --redact --verbose --exit-code 1
@@ -218,27 +171,19 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v7
 
-      - name: Prepare reports
+      - name: Resolve service name
         id: prep
         shell: bash
         env:
           WORKDIR: ${{ inputs.working-directory }}
           REPO: ${{ github.event.repository.name }}
-          SHA: ${{ github.sha }}
         run: |
           service=$(basename "$WORKDIR")
           [ "$WORKDIR" = "." ] && service="$REPO"
-          mkdir -p "$RUNNER_TEMP/reports"
           echo "service=$service" >> "$GITHUB_OUTPUT"
-          {
-            echo "REPORTS_DIR=$RUNNER_TEMP/reports"
-            echo "REPORTS_PREFIX=$REPO/$service/$SHA"
-          } >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials
-        id: aws
-        if: ${{ env.PUSH == 'true' || env.SEND_REPORTS == 'true' }}
-        continue-on-error: ${{ env.PUSH != 'true' }}
+        if: ${{ env.PUSH == 'true' }}
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
@@ -276,16 +221,6 @@ jobs:
         uses: aquasecurity/setup-trivy@v0.3.1
         with:
           version: ${{ env.TRIVY_VERSION }}
-
-      - name: Report - Trivy image
-        run: trivy image --format json --output "$REPORTS_DIR/trivy-image.json" --exit-code 0 "${{ steps.img.outputs.uri }}"
-
-      - name: Upload report to S3
-        if: ${{ !cancelled() && env.SEND_REPORTS == 'true' && steps.aws.outcome == 'success' }}
-        continue-on-error: true
-        env:
-          BUCKET: ${{ inputs.reports-bucket }}
-        run: aws s3 cp "$REPORTS_DIR/trivy-image.json" "s3://$BUCKET/$REPORTS_PREFIX/trivy-image.json"
 
       - name: Gate - Trivy image CRITICAL
         run: trivy image --severity CRITICAL --exit-code 1 "${{ steps.img.outputs.uri }}"
